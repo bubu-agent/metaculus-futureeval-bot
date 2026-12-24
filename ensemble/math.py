@@ -128,6 +128,17 @@ def _cdf_to_percentiles(cdf: list[float], grid: list[float]) -> dict[int, float]
     return {p: v for p, v in zip(PERCENTILES, ordered)}
 
 
+def _normalize_percentile_key(p) -> int:
+    """Normalisasi kunci persentil ke skala 0-100.
+
+    Parser forecasting_tools mengembalikan Percentile dengan skala 0-1
+    (0.1, 0.2, ...), sementara ensemble memakai 0-100 (10, 20, ...).
+    Kunci 0 < p <= 1 dikali 100; kunci lain dibulatkan apa adanya.
+    """
+    f = float(p)
+    return int(round(f * 100)) if 0 < f <= 1 else int(round(f))
+
+
 def complete_percentiles(dist: dict[int, float]) -> dict[int, float] | None:
     """Lengkapi persentil yang hilang ke set PERCENTILES.
 
@@ -138,13 +149,14 @@ def complete_percentiles(dist: dict[int, float]) -> dict[int, float] | None:
     distribusi punya kurang dari 2 titik (tidak ada yang bisa
     diinterpolasi) — pemanggil membuang distribusi itu.
     """
-    present = sorted((int(p), float(v)) for p, v in dist.items())
+    norm = {_normalize_percentile_key(p): float(v) for p, v in dist.items()}
+    present = sorted(norm.items())
     if len(present) < 2:
         return None
     filled: dict[int, float] = {}
     for p in PERCENTILES:
-        if p in dist:
-            filled[p] = float(dist[p])
+        if p in norm:
+            filled[p] = norm[p]
             continue
         below = [(pp, vv) for pp, vv in present if pp < p]
         above = [(pp, vv) for pp, vv in present if pp > p]

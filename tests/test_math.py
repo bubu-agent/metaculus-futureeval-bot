@@ -105,6 +105,13 @@ class TestNumericCdf(unittest.TestCase):
         vals = [out[p] for p in (10, 20, 40, 60, 80, 90)]
         self.assertEqual(vals, sorted(vals))
 
+    def test_zero_to_one_scale_keys_normalized(self):
+        # Parser forecasting_tools mengembalikan kunci skala 0-1.
+        out = average_numeric_cdf([{0.1: 1.0, 0.2: 2.0, 0.4: 3.0,
+                                    0.6: 4.0, 0.8: 5.0, 0.9: 6.0}])
+        for p, v in {10: 1.0, 20: 2.0, 40: 3.0, 60: 4.0, 80: 5.0, 90: 6.0}.items():
+            self.assertAlmostEqual(out[p], v, places=6)
+
     def test_empty_distribution_dropped(self):
         good = {10: 1.0, 20: 2.0, 40: 3.0, 60: 4.0, 80: 5.0, 90: 6.0}
         out = average_numeric_cdf([{}, good])

@@ -85,6 +85,7 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
         NumericDistribution,
         NumericQuestion,
         Percentile,
+        PredictedOption,
         PredictedOptionList,
         ReasonedPrediction,
         BinaryPrediction,
@@ -583,7 +584,12 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
             reasoning_text = self._build_comment(question, summary, per_model)
             self._check_publish_gate(question)
             self._record_spend()
-            result = PredictedOptionList.from_probabilities(averaged)  # type: ignore[attr-defined]
+            result = PredictedOptionList(
+                predicted_options=[
+                    PredictedOption(option_name=opt, probability=p)
+                    for opt, p in averaged.items()
+                ]
+            )
             logger.info("Forecasted %s MC: %s", question.page_url, averaged)
             return ReasonedPrediction(prediction_value=result, reasoning=reasoning_text)
 
@@ -610,7 +616,7 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
                 raise RuntimeError("Min-forecaster guard: forecaster valid kurang — pertanyaan dilewati.")
             averaged = ensemble_math.average_numeric_cdf(distributions)
             prediction = NumericDistribution.from_question(
-                [Percentile(percentile=p, value=v) for p, v in averaged.items()],
+                [Percentile(percentile=p / 100, value=v) for p, v in averaged.items()],
                 question,
             )
             summary = "Ensemble numeric (rata-rata CDF), persentil:\n" + "\n".join(
@@ -647,7 +653,7 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
                 raise RuntimeError("Min-forecaster guard: forecaster valid kurang — pertanyaan dilewati.")
             averaged_epoch = ensemble_math.average_date_cdf(distributions)
             prediction = NumericDistribution.from_question(
-                [Percentile(percentile=p, value=v) for p, v in averaged_epoch.items()],
+                [Percentile(percentile=p / 100, value=v) for p, v in averaged_epoch.items()],
                 question,
             )
             summary = "Ensemble date (rata-rata CDF), persentil (epoch):\n" + "\n".join(
