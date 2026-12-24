@@ -77,14 +77,43 @@ class TestNumericCdf(unittest.TestCase):
 
     def test_single_point_agreement(self):
         dist = {10: 5.0, 20: 5.0, 40: 5.0, 60: 5.0, 80: 5.0, 90: 5.0}
-        # Distribusi titik tunggal: semua persentil sama — ditolak validator
-        # (harus naik); jadi uji lewat dua distribusi identik non-degenerate.
-        with self.assertRaises(ValueError):
-            average_numeric_cdf([dist])
+        # Distribusi titik tunggal: semua persentil sama — dikembalikan
+        # sebagai titik itu (cabang grid < 2 di average_numeric_cdf).
+        out = average_numeric_cdf([dist])
+        for p in (10, 20, 40, 60, 80, 90):
+            self.assertAlmostEqual(out[p], 5.0)
 
-    def test_missing_percentile_raises(self):
+    def test_incomplete_two_point_distribution_completed(self):
+        # Hanya 2 titik: persentil yang hilang dilengkapi datar/interpolasi.
+        # Tidak crash; ujung-ujung tepat, tengah berada di rentang, monoton.
+        out = average_numeric_cdf([{10: 1.0, 20: 2.0}])
+        self.assertAlmostEqual(out[10], 1.0)
+        self.assertAlmostEqual(out[90], 2.0)
+        vals = [out[p] for p in (10, 20, 40, 60, 80, 90)]
+        self.assertEqual(vals, sorted(vals))
+        for v in vals:
+            self.assertGreaterEqual(v, 1.0)
+            self.assertLessEqual(v, 2.0)
+
+    def test_different_percentile_set_interpolated(self):
+        # LLM mengembalikan set lain (25/50/75), bukan 10/20/40/60/80/90.
+        out = average_numeric_cdf([{25: 2.5, 50: 5.0, 75: 7.5}])
+        self.assertAlmostEqual(out[10], 2.5)  # ekstrapolasi datar bawah
+        self.assertAlmostEqual(out[40], 4.0)  # interpolasi 25->50
+        self.assertAlmostEqual(out[60], 6.0)  # interpolasi 50->75
+        self.assertAlmostEqual(out[90], 7.5)  # ekstrapolasi datar atas
+        vals = [out[p] for p in (10, 20, 40, 60, 80, 90)]
+        self.assertEqual(vals, sorted(vals))
+
+    def test_empty_distribution_dropped(self):
+        good = {10: 1.0, 20: 2.0, 40: 3.0, 60: 4.0, 80: 5.0, 90: 6.0}
+        out = average_numeric_cdf([{}, good])
+        for p, v in good.items():
+            self.assertAlmostEqual(out[p], v, places=6)
+
+    def test_all_unusable_raises(self):
         with self.assertRaises(ValueError):
-            average_numeric_cdf([{10: 1.0, 20: 2.0}])
+            average_numeric_cdf([{}, {10: 1.0}])
 
     def test_non_monotonic_raises(self):
         with self.assertRaises(ValueError):

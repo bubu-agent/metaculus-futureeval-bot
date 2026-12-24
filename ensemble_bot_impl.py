@@ -571,7 +571,7 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
                     + self._create_resolved_question_parsing_message(),
                 )
                 predictions.append(
-                    {opt.name: opt.probability for opt in parsed.predicted_options}
+                    {opt.option_name: opt.probability for opt in parsed.predicted_options}
                 )
                 per_model.append((used_spec.name, reasoning))
             if not gates_mod.check_min_forecasters(len(predictions), self._tier.min_forecasters_to_publish):

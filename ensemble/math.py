@@ -12,7 +12,10 @@ Semua fungsi di sini deterministik dan diuji tanpa kunci/API apa pun.
 from __future__ import annotations
 
 import bisect
+import logging
 import math
+
+logger = logging.getLogger(__name__)
 
 # Persentil yang dipakai forecast numerik (template resmi memakai 10..90).
 PERCENTILES = (10, 20, 40, 60, 80, 90)
@@ -125,26 +128,71 @@ def _cdf_to_percentiles(cdf: list[float], grid: list[float]) -> dict[int, float]
     return {p: v for p, v in zip(PERCENTILES, ordered)}
 
 
+def complete_percentiles(dist: dict[int, float]) -> dict[int, float] | None:
+    """Lengkapi persentil yang hilang ke set PERCENTILES.
+
+    LLM kadang mengembalikan set persentil lain (mis. 25/50/75) atau hanya
+    sebagian — bukan set yang diminta (10/20/40/60/80/90). Persentil yang
+    hilang diisi dengan interpolasi linear dari titik-titik yang ada, dan
+    ekstrapolasi datar di luar rentang titik yang ada. Return None bila
+    distribusi punya kurang dari 2 titik (tidak ada yang bisa
+    diinterpolasi) — pemanggil membuang distribusi itu.
+    """
+    present = sorted((int(p), float(v)) for p, v in dist.items())
+    if len(present) < 2:
+        return None
+    filled: dict[int, float] = {}
+    for p in PERCENTILES:
+        if p in dist:
+            filled[p] = float(dist[p])
+            continue
+        below = [(pp, vv) for pp, vv in present if pp < p]
+        above = [(pp, vv) for pp, vv in present if pp > p]
+        if below and above:
+            (p0, v0), (p1, v1) = below[-1], above[0]
+            filled[p] = v0 + (v1 - v0) * (p - p0) / (p1 - p0)
+        elif below:
+            filled[p] = below[-1][1]
+        else:
+            filled[p] = above[0][1]
+    return filled
+
+
 def average_numeric_cdf(
     distributions: list[dict[int, float]],
 ) -> dict[int, float]:
     """Rata-rata pointwise CDF dari beberapa distribusi persentil.
 
-    Setiap distribusi adalah {persentil: nilai} dengan persentil yang sama
-    (10, 20, 40, 60, 80, 90). Grid bersama = gabungan semua titik nilai;
-    tiap CDF dievaluasi di grid itu, dirata-rata pointwise, lalu dibalik
-    menjadi persentil lagi.
+    Setiap distribusi adalah {persentil: nilai}; idealnya dengan persentil
+    yang sama (10, 20, 40, 60, 80, 90). Distribusi yang persentilnya tidak
+    lengkap dilengkapi dulu dengan interpolasi (lihat
+    complete_percentiles); yang tidak bisa dilengkapi (<2 titik) dibuang
+    dengan warning. Grid bersama = gabungan semua titik nilai; tiap CDF
+    dievaluasi di grid itu, dirata-rata pointwise, lalu dibalik menjadi
+    persentil lagi.
     """
     if not distributions:
         raise ValueError("average_numeric_cdf: daftar distribusi kosong.")
+    completed: list[dict[int, float]] = []
     for dist in distributions:
-        missing = [p for p in PERCENTILES if p not in dist]
-        if missing:
-            raise ValueError(
-                f"average_numeric_cdf: distribusi kehilangan persentil {missing}."
+        filled = complete_percentiles(dist)
+        if filled is None:
+            logger.warning(
+                "average_numeric_cdf: distribusi dibuang "
+                "(kurang dari 2 titik persentil)."
             )
+            continue
+        completed.append(filled)
+    if not completed:
+        raise ValueError(
+            "average_numeric_cdf: tidak ada distribusi yang bisa dipakai."
+        )
+    distributions = completed
+    for dist in distributions:
         values = [dist[p] for p in PERCENTILES]
-        if any(values[i] >= values[i + 1] for i in range(len(values) - 1)):
+        # Boleh datar (persentil sama — mis. ekstrapolasi datar atau
+        # forecaster yakin di satu titik), tapi tidak boleh turun.
+        if any(values[i] > values[i + 1] for i in range(len(values) - 1)):
             raise ValueError(
                 "average_numeric_cdf: persentil harus naik seiring nilai."
             )
