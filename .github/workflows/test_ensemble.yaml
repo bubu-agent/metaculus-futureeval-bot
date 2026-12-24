@@ -1,0 +1,40 @@
+# Test ensemble bot — unit test tanpa kunci / tanpa API berbayar.
+# Workflow ini TIDAK memanggil LLM, TIDAK membaca secret, dan TIDAK
+# mengeluarkan uang. Hanya: pip install pyyaml + unittest.
+name: Test ensemble bot
+
+on:
+  push:
+    paths:
+      - "ensemble/**"
+      - "research/**"
+      - "tests/**"
+      - "ensemble_bot.py"
+      - "ensemble_bot_impl.py"
+      - "config.yaml"
+  pull_request:
+    paths:
+      - "ensemble/**"
+      - "research/**"
+      - "tests/**"
+      - "ensemble_bot.py"
+      - "ensemble_bot_impl.py"
+      - "config.yaml"
+  workflow_dispatch:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test-only dependency (PyYAML, open-source)
+        run: pip install "pyyaml>=6,<7"
+      - name: Run unit tests (no keys, no paid LLM calls)
+        run: python -m unittest discover -s tests -v
+      - name: Free cost-plan check (no API call)
+        run: |
+          python ensemble_bot.py --plan --tier free
+          python ensemble_bot.py --plan --tier hemat
