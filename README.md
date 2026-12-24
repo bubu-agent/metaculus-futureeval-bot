@@ -23,6 +23,40 @@ In this project are 2 files:
 
 > **Want a stronger starting point than this template?** This repo is deliberately simple. Several community bots that have out-performed it in past tournaments are open source, and you can fork one of those instead. See the **[Open Source Bots](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#open-source-bots)** section of the resources page — each entry links to the bot's repo and shows where it placed. The setup below (API keys, GitHub Actions) largely carries over since most of them are built on this template or the same `forecasting-tools` package.
 
+## Ensemble bot (swappable tier) — `ensemble_bot.py`
+
+On top of the template, this fork adds a **config-driven ensemble bot**.
+Everything tier/model/cost lives in one file, [`config.yaml`](config.yaml) —
+switching tier is a one-line config edit (or `--tier`), never a code change.
+The default tier is the cheapest (`free`, $0); the KUAT tier
+($850–$1,600/season) was **cancelled by the owner on 24 Dec 2026** and is
+kept only as a disabled config option. See
+[`COST_GUARD.md`](COST_GUARD.md) and [`FREE_TIER.md`](FREE_TIER.md).
+
+```bash
+# FREE cost estimate for a tier — no API call, no key needed:
+python ensemble_bot.py --plan [--tier free|hemat|tengah|kuat]
+# Unit tests — no key, no paid LLM call:
+python -m unittest discover -s tests
+# Dry-run (default, never publishes) against the bot-testing-area:
+python ensemble_bot.py --mode test_questions [--tier free]
+# Real publish (only with METACULUS_TOKEN set + explicit flag):
+python ensemble_bot.py --mode tournament --publish
+```
+
+What it does per question: parallel research fan-out (`research/`: AskNews,
+native search, prediction-market prices, financial data, resolution-source
+fetch — each env-gated, one failing never kills research), an optional
+bounded agentic research loop (`research/agent.py`, sandboxed Python),
+an ensemble of the tier's models writing structured forecast blocks,
+publish = the ensemble **average** (numeric: pointwise-mean CDF), and a
+**mandatory private reasoning comment** on every forecast — no comment,
+no publish. It enforces the tournament's no-human-in-the-loop rules: no
+manual forecast override, no re-run because you dislike a result, and the
+Community Prediction is one input only, never copied (see
+`ensemble/comment.py`). A still-open gate is checked right before
+publishing, and a cost ledger hard-stops the run at the season cap.
+
 
 Join the conversation about bot creation, get support, and follow updates on the [Metaculus Discord](https://discord.com/invite/NJgCC2nDfh) 'build a forecasting bot' channel.
 
