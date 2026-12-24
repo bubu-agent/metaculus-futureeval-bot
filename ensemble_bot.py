@@ -11,6 +11,9 @@ Cara pakai (TANPA keluar uang):
 ATURAN KERAS yang ditegakkan file ini:
 - Default = dry-run (publish_reports_to_metaculus=False). Publish hanya
   dengan flag --publish + METACULUS_TOKEN di environment.
+- Dry-run pun butuh METACULUS_TOKEN: API Metaculus mewajibkan autentikasi
+  untuk mengambil pertanyaan. Tanpa token, CLI berhenti dengan pesan jelas
+  (exit 2) sebelum memanggil framework.
 - Tier & model TIDAK di-hardcode: semua dibaca dari config.yaml.
   Ganti tier = edit config / flag --tier, tanpa ubah kode.
 - Komentar penalaran WAJIB (private) di tiap forecast; tanpa komentar yang
@@ -98,11 +101,17 @@ def main(argv: list[str] | None = None) -> int:
 
     tier = cfg.tier(args.tier)
 
-    if args.publish and not os.environ.get("METACULUS_TOKEN"):
+    if not os.environ.get("METACULUS_TOKEN"):
+        # API Metaculus mewajibkan autentikasi bahkan untuk mengambil daftar
+        # pertanyaan — dry-run tanpa token tidak bisa jalan, jadi berhenti
+        # di sini dengan pesan jelas (exit 2), bukan traceback dari dalam
+        # framework setelah ~25 detik. Berlaku juga untuk --publish.
         print(
-            "ERROR: --publish butuh METACULUS_TOKEN di environment "
-            "(secret GitHub / .env). Tanpa token, jalankan tanpa --publish "
-            "(dry-run).",
+            "ERROR: METACULUS_TOKEN tidak ada di environment. Bot butuh token "
+            "Metaculus untuk mengambil pertanyaan — API Metaculus mewajibkan "
+            "autentikasi bahkan untuk dry-run (tanpa --publish).\n"
+            "Isi METACULUS_TOKEN sebagai GitHub secret (atau .env lokal), "
+            "lalu ulangi. Langkah --plan tetap jalan tanpa token.",
             file=sys.stderr,
         )
         return 2

@@ -1,9 +1,39 @@
-name: Forecast on new AI tournament questions
+# Ensemble bot — jadwal turnamen FutureEval (Spring 2027).
+#
+# Menjalankan ensemble_bot.py (BUKAN main.py template) dengan tier dari
+# config.yaml (default: free, $0 — keputusan febri 24 Des 12:42 WIB:
+# FREE TEST FIRST, Hemat sebagai cadangan).
+#
+# KEAMANAN BIAYA / PUBLISH:
+# - Jadwal (cron) TIDAK PERNAH publish: hanya dry-run (tanpa --publish).
+# - Publish HANYA via workflow_dispatch manual dengan input publish=true
+#   DAN secret METACULUS_TOKEN terisi.
+# - Bila METACULUS_TOKEN belum ada, langkah bot di-skip; yang jalan hanya
+#   langkah --plan (gratis, tanpa API call) sebagai bukti workflow sehat.
+#   Bila token ada tapi kunci LLM belum ada, langkah bot gagal dengan jelas
+#   (tanpa mengeluarkan uang) — itu yang diharapkan sampai kunci diisi.
+# - Tier kuat (enabled: false di config.yaml) tidak bisa dijalankan.
+# - Repo ini PUBLIK: menit GitHub Actions $0.
+#
+# KEANDALAN JADWAL: cron GitHub hanya menjalankan ~22% jadwal dalam satu
+# jendela ukur (nostreambot). Pemicu eksternal cron-job.org 2x/jam
+# (workflow_dispatch) adalah penopang utama — lihat docs/external-trigger.md.
+name: Forecast on new AI tournament questions (ensemble bot)
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish forecast ke Metaculus (butuh secret METACULUS_TOKEN)"
+        type: boolean
+        default: false
+      mode:
+        description: "Target forecast"
+        type: choice
+        options: [tournament, test_questions]
+        default: tournament
   schedule:
-    - cron: "7,27,47 * * * *" # every 20 min, offset off the hour. Make sure to skip already-forecasted questions!
+    - cron: "7,27,47 * * * *" # tiap 20 menit. Make sure to skip already-forecasted questions!
 
 # Add concurrency group to prevent parallel runs
 concurrency:
@@ -11,7 +41,7 @@ concurrency:
   cancel-in-progress: false
 
 
-# Daily job to run the simple forecast bot
+# Daily job to run the ensemble forecast bot
 jobs:
   forecast_job:
     runs-on: ubuntu-latest # determines the machine that will run the job - keep as is
@@ -28,9 +58,18 @@ jobs:
           version: "0.13.1"
       - name: Install dependencies
         run: uv sync --locked
-      - name: Run bot
+      # Langkah ini GRATIS (tanpa secret, tanpa API call): hitung estimasi
+      # biaya tier dari config.yaml, lalu keluar. Selalu jalan — bukti
+      # workflow + config sehat walau secret belum ada.
+      - name: Cost plan check (free, no secrets)
+        run: uv run python ensemble_bot.py --plan
+      # Dry-run terjadwal/manual: forecast + komentar dibuat, TIDAK dipublish
+      # ke Metaculus. Hanya jalan bila METACULUS_TOKEN ada, dan bukan
+      # dispatch manual yang meminta publish.
+      - name: Run ensemble bot (dry-run)
+        if: ${{ secrets.METACULUS_TOKEN != '' && (github.event_name != 'workflow_dispatch' || inputs.publish != true) }}
         run: |
-          uv run python main.py
+          uv run python ensemble_bot.py --mode tournament
         # this reads the environment variables from the github repository.
         # Store under Settings --> Secrets and variables --> Actions
         env:
@@ -40,6 +79,27 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }} # tier free: Gemini (AI Studio) — kunci gratis
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }} # tier free: cadangan Groq (gpt-oss)
+          ASKNEWS_CLIENT_ID: ${{ secrets.ASKNEWS_CLIENT_ID }}
+          ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
+          KEENABLE_API_KEY: ${{ secrets.KEENABLE_API_KEY }}
+      # PUBLISH nyata — HANYA bila dipicu manual (workflow_dispatch) dengan
+      # input publish=true DAN METACULUS_TOKEN terisi. Jadwal cron tidak
+      # pernah mencapai langkah ini.
+      - name: Run ensemble bot (PUBLISH)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && secrets.METACULUS_TOKEN != '' }}
+        run: |
+          uv run python ensemble_bot.py --mode ${{ inputs.mode }} --publish
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+          PERPLEXITY_API_KEY: ${{ secrets.PERPLEXITY_API_KEY }}
+          EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           ASKNEWS_CLIENT_ID: ${{ secrets.ASKNEWS_CLIENT_ID }}
           ASKNEWS_SECRET: ${{ secrets.ASKNEWS_SECRET }}
           KEENABLE_API_KEY: ${{ secrets.KEENABLE_API_KEY }}
