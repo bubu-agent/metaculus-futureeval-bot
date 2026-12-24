@@ -1,3 +1,17 @@
+# Metaculus FutureEval Bot — Hobbyist Solo (Spring 2027)
+
+> **Bot hobbyist solo untuk turnamen FutureEval Spring 2027.** Dibangun oleh satu orang
+> (febri) dengan waktu, uang, dan pengetahuan pribadi — **bukan bot komersial** dan bukan
+> atas nama entitas for-profit mana pun. Kode di repo ini **open-source (MIT)** dan
+> tersedia untuk inspeksi oleh Metaculus sesuai aturan turnamen.
+>
+> Fork dari template resmi Metaculus
+> ([Metaculus/metac-bot-template](https://github.com/Metaculus/metac-bot-template)).
+> Ensemble 3 model frontier + agen riset (tier KUAT) dibangun di atas template ini.
+> Lihat `COST_GUARD.md` untuk batas biaya.
+
+---
+
 # Simple Metaculus forecasting bot
 This repository contains a simple bot meant to get you started with creating your own bot for the AI Forecasting Tournament. Go to https://www.metaculus.com/futureeval/participate/ for more info and tournament rules (and then go to the  "Getting Started" section of our [resources](https://www.metaculus.com/notebooks/38928/ai-benchmark-resources/#want-to-join-the-ai-forecasting-benchmark) page).
 
