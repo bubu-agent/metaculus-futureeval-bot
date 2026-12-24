@@ -1,0 +1,242 @@
+# =============================================================================
+# SATU-SATUNYA sumber kebenaran untuk tier / model / riset / biaya bot.
+#
+# Ganti tier = edit SATU baris `default_tier` di bawah (atau flag --tier),
+# tanpa mengubah kode apa pun. TIDAK ADA daftar model yang di-hardcode di kode;
+# semua pilihan model, peran, kedalaman riset, dan cap biaya hidup di file ini.
+#
+# Keputusan tier (24 Des 2026):
+#   - Tier KUAT ($850-$1.600/musim) DIBATALKAN oleh febri 24 Des 12:29 WIB
+#     ("gua gapunya duit sebanyak itu"). Opsi `kuat` di bawah dipertahankan
+#     hanya sebagai konfigurasi yang TIDAK aktif, bukan default.
+#   - Keputusan akhir tier MASIH MENUNGGU febri: Hemat (~$50-$100/musim)
+#     vs $0 (free tier). Lihat FREE_TIER.md dan COST_GUARD.md.
+#   - Default sampai ada keputusan: `free` (termurah, $0).
+# =============================================================================
+
+default_tier: free
+
+# ---------------------------------------------------------------------------
+# Registry model. Harga list resmi provider, USD per 1 juta token
+# (Des 2026; via OpenRouter bisa berbeda sedikit). Model dengan
+# `price_in_usd_per_1m_token: 0` adalah model gratis — biaya $0 tapi
+# dibatasi kuota request/hari (lihat FREE_TIER.md).
+# `litellm_id` adalah nama model yang dipakai forecasting-tools/GeneralLlm.
+# ---------------------------------------------------------------------------
+models:
+  # --- Gratis ($0) ---
+  gemini-3-flash-lite-free:
+    provider: google
+    litellm_id: "gemini/gemini-3-flash-lite"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_limits: "15 RPM, 500 RPD (AI Studio, per project; Des 2026)"
+    notes: "Model gratis paling longgar kuotanya. Dipakai tier free sebagai forecaster + summarizer."
+  gemini-3-flash-free:
+    provider: google
+    litellm_id: "gemini/gemini-3-flash"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_limits: "5 RPM, 20 RPD (AI Studio, per project; Des 2026)"
+    notes: "Kuota harian kecil (20/hari) — hanya cadangan bila Flash-Lite habis."
+  openrouter-free-router:
+    provider: openrouter
+    litellm_id: "openrouter/openrouter/free"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_limits: "20 RPM, 50 RPD (1.000 RPD bila pernah beli $10 kredit)"
+    notes: "Router model gratis yang sedang tersedia; daftar model berputar, jangan andalkan satu ID."
+  groq-gpt-oss-120b-free:
+    provider: groq
+    litellm_id: "groq/openai/gpt-oss-120b"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_limits: "10 RPM, 100 RPD, 200.000 TPD (Des 2026)"
+    notes: "Model reasoning open-weight; TPD 200rb/hari yang membatasi, bukan RPD."
+
+  # --- Berbayar, murah (tier Hemat) ---
+  gemini-3-flash:
+    provider: google
+    litellm_id: "gemini/gemini-3-flash"
+    price_in_usd_per_1m_token: 0.50
+    price_out_usd_per_1m_token: 3.00
+    free_tier: false
+    notes: "Flash berbayar; dipakai bila kuota gratis habis di tengah musim."
+  claude-haiku-4-5:
+    provider: anthropic
+    litellm_id: "openrouter/anthropic/claude-haiku-4.5"
+    price_in_usd_per_1m_token: 1.00
+    price_out_usd_per_1m_token: 5.00
+    free_tier: false
+    notes: "Murah + cepat; parser/summarizer tier Hemat."
+
+  # --- Frontier (tier Tengah & Kuat — TIDAK aktif tanpa keputusan febri) ---
+  claude-sonnet-5-5:
+    provider: anthropic
+    litellm_id: "openrouter/anthropic/claude-sonnet-5.5"
+    price_in_usd_per_1m_token: 2.00
+    price_out_usd_per_1m_token: 10.00
+    free_tier: false
+    notes: "Sonnet 4.5 pensiun 30 Nov 2026; generasi 5.5 adalah penggantinya."
+  gpt-5-2:
+    provider: openai
+    litellm_id: "openrouter/openai/gpt-5.2"
+    price_in_usd_per_1m_token: 1.75
+    price_out_usd_per_1m_token: 14.00
+    free_tier: false
+    notes: "Batch/Flex setengah harga (tidak dipakai di sini)."
+  gemini-3-pro:
+    provider: google
+    litellm_id: "gemini/gemini-3-pro"
+    price_in_usd_per_1m_token: 2.00
+    price_out_usd_per_1m_token: 12.00
+    free_tier: false
+    notes: ">200K token/request: $4/$18 untuk seluruh request."
+  claude-opus-5-5:
+    provider: anthropic
+    litellm_id: "openrouter/anthropic/claude-opus-5.5"
+    price_in_usd_per_1m_token: 4.00
+    price_out_usd_per_1m_token: 20.00
+    free_tier: false
+    notes: "Agen riset tier Kuat. Opus 4.5 pensiun 22 Jan 2027."
+
+# ---------------------------------------------------------------------------
+# Tier. Setiap tier memilih model dari registry di atas, kedalaman riset,
+# dan cap biaya. TIDAK ADA tier yang hardcode model di kode Python.
+# ---------------------------------------------------------------------------
+tiers:
+  free:
+    description: "Test run $0 — 1 model gratis + riset ringan (API publik gratis)."
+    forecasters:
+      - role: forecaster
+        model: gemini-3-flash-lite-free
+        temperature: 0.3
+    researcher_model: gemini-3-flash-lite-free
+    summarizer_model: gemini-3-flash-lite-free
+    parser_model: gemini-3-flash-lite-free
+    research:
+      depth: light
+      providers: [market_snapshot, resolution_source]
+      max_tool_calls: 10
+      use_agentic_loop: false
+    predictions_per_question: 1
+    min_forecasters_to_publish: 1
+    cost:
+      target_usd_per_question: 0.0
+      season_cap_usd: 0.0
+      questions_per_season_estimate: 325
+
+  hemat:
+    description: "Tier Hemat ~$50-$100/musim — 1 model murah + riset sedang."
+    forecasters:
+      - role: forecaster
+        model: gemini-3-flash
+        temperature: 0.3
+    researcher_model: gemini-3-flash
+    summarizer_model: claude-haiku-4-5
+    parser_model: claude-haiku-4-5
+    research:
+      depth: standard
+      providers: [asknews, market_snapshot, resolution_source, native_search]
+      max_tool_calls: 20
+      use_agentic_loop: false
+    predictions_per_question: 1
+    min_forecasters_to_publish: 1
+    cost:
+      target_usd_per_question: 0.30
+      season_cap_usd: 100.0
+      questions_per_season_estimate: 325
+
+  tengah:
+    description: "Tier Tengah ~$150-$350/musim — ensemble 2 model + riset sedang."
+    forecasters:
+      - role: forecaster
+        model: claude-sonnet-5-5
+        temperature: 0.3
+      - role: forecaster
+        model: gpt-5-2
+        temperature: 0.3
+    researcher_model: claude-sonnet-5-5
+    summarizer_model: claude-haiku-4-5
+    parser_model: claude-haiku-4-5
+    research:
+      depth: standard
+      providers: [asknews, market_snapshot, resolution_source, native_search, financial]
+      max_tool_calls: 30
+      use_agentic_loop: true
+    predictions_per_question: 1
+    min_forecasters_to_publish: 2
+    cost:
+      target_usd_per_question: 1.00
+      season_cap_usd: 350.0
+      questions_per_season_estimate: 325
+
+  kuat:
+    description: "Tier Kuat ~$850-$1.600/musim — ensemble 3 frontier + agen riset Opus. DIBATALKAN 24 Des 2026; hanya opsi config, BUKAN default."
+    enabled: false
+    forecasters:
+      - role: research_agent
+        model: claude-opus-5-5
+        temperature: 0.3
+      - role: forecaster
+        model: claude-sonnet-5-5
+        temperature: 0.3
+      - role: forecaster
+        model: gpt-5-2
+        temperature: 0.3
+      - role: forecaster
+        model: gemini-3-pro
+        temperature: 0.3
+    researcher_model: claude-opus-5-5
+    summarizer_model: claude-haiku-4-5
+    parser_model: claude-haiku-4-5
+    research:
+      depth: deep
+      providers: [asknews, market_snapshot, resolution_source, native_search, financial]
+      max_tool_calls: 60
+      use_agentic_loop: true
+    predictions_per_question: 1
+    min_forecasters_to_publish: 2
+    cost:
+      target_usd_per_question: 5.00
+      season_cap_usd: 1600.0
+      questions_per_season_estimate: 325
+
+# ---------------------------------------------------------------------------
+# Anggaran waktu per pertanyaan (aturan turnamen: pertanyaan terbuka 3 jam).
+# ---------------------------------------------------------------------------
+time_budget:
+  question_open_hours: 3
+  # Sisa waktu di bawah ini -> jalur cepat (riset ringan, tanpa agentic loop).
+  fast_path_remaining_minutes: 45
+  # Sisa waktu di bawah ini -> lewati pertanyaan (tidak sempat publish aman).
+  skip_below_remaining_minutes: 10
+  # Margin keamanan sebelum jam tutup saat gate "masih buka" dicek ulang.
+  publish_safety_margin_minutes: 5
+  max_concurrent_questions: 5
+
+# ---------------------------------------------------------------------------
+# Komentar penalaran (WAJIB — tanpa komentar = tidak berhak hadiah).
+# ---------------------------------------------------------------------------
+comment:
+  is_private: true
+  max_chars: 8000
+  include_per_model_reasoning: true
+  include_research_sources: true
+
+# ---------------------------------------------------------------------------
+# Aturan kepatuhan (jangan diubah tanpa membaca aturan turnamen).
+# ---------------------------------------------------------------------------
+compliance:
+  # Community Prediction (CP) BOLEH jadi SATU input riset, BUKAN salinan.
+  # Bot TIDAK BOLEH menyalin CP secara programatik atau menyuruh LLM
+  # menyalinnya tanpa penalaran independen. Lihat ensemble/comment.py.
+  community_prediction_as_input_only: true
+  # TIDAK ADA override manual forecast, re-run karena tidak suka hasil,
+  # atau copy-paste forecast manusia. Lihat ensemble_bot.py.
+  no_manual_forecast_override: true
+  no_rerun_on_dislike: true
