@@ -40,6 +40,8 @@ from research.agent import BoundedResearchAgent
 from research.orchestrator import ResearchOrchestrator
 from research.providers import extract_urls
 
+from main import SpringTemplateBot2027
+
 logger = logging.getLogger(__name__)
 
 

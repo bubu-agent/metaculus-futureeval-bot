@@ -72,7 +72,7 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish != true }}
         run: |
           if [ -z "$METACULUS_TOKEN" ]; then echo "METACULUS_TOKEN belum ada — langkah bot di-skip (langkah --plan sudah membuktikan workflow sehat)."; exit 0; fi
-          uv run python ensemble_bot.py --mode tournament
+          uv run python ensemble_bot.py --mode ${{ inputs.mode || 'tournament' }}
         # this reads the environment variables from the github repository.
         # Store under Settings --> Secrets and variables --> Actions
         env:
