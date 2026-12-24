@@ -65,10 +65,13 @@ jobs:
         run: uv run python ensemble_bot.py --plan
       # Dry-run terjadwal/manual: forecast + komentar dibuat, TIDAK dipublish
       # ke Metaculus. Hanya jalan bila METACULUS_TOKEN ada, dan bukan
-      # dispatch manual yang meminta publish.
+      # dispatch manual yang meminta publish. Cek token dilakukan DI DALAM
+      # script (bukan di `if:`) karena GitHub menolak `secrets` di ekspresi
+      # `if:` — HTTP 422 "Unrecognized named-value: 'secrets'" (24 Des 2026).
       - name: Run ensemble bot (dry-run)
-        if: ${{ secrets.METACULUS_TOKEN != '' && (github.event_name != 'workflow_dispatch' || inputs.publish != true) }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish != true }}
         run: |
+          if [ -z "$METACULUS_TOKEN" ]; then echo "METACULUS_TOKEN belum ada — langkah bot di-skip (langkah --plan sudah membuktikan workflow sehat)."; exit 0; fi
           uv run python ensemble_bot.py --mode tournament
         # this reads the environment variables from the github repository.
         # Store under Settings --> Secrets and variables --> Actions
@@ -86,10 +89,13 @@ jobs:
           KEENABLE_API_KEY: ${{ secrets.KEENABLE_API_KEY }}
       # PUBLISH nyata — HANYA bila dipicu manual (workflow_dispatch) dengan
       # input publish=true DAN METACULUS_TOKEN terisi. Jadwal cron tidak
-      # pernah mencapai langkah ini.
+      # pernah mencapai langkah ini. Cek token di dalam script (lihat catatan
+      # di langkah dry-run soal `secrets` di `if:`); tanpa token, publish
+      # GAGAL dengan jelas, bukan diam-diam lolos.
       - name: Run ensemble bot (PUBLISH)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && secrets.METACULUS_TOKEN != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         run: |
+          if [ -z "$METACULUS_TOKEN" ]; then echo "ERROR: METACULUS_TOKEN belum ada — tidak bisa publish." >&2; exit 1; fi
           uv run python ensemble_bot.py --mode ${{ inputs.mode }} --publish
         env:
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
