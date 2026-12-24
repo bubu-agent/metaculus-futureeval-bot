@@ -30,6 +30,19 @@ class ModelSpec:
     free_tier: bool = False
     free_limits: str = ""
     notes: str = ""
+    # Limit free tier terstruktur (dibaca ensemble/quota.py untuk throttle
+    # + penghitung kuota harian). 0 = tidak ada batas yang diketahui.
+    free_rpm: int = 0
+    free_rpd: int = 0
+    free_tpd: int = 0
+    # Zona waktu reset kuota harian ("America/Los_Angeles" untuk Gemini
+    # = 00:00 Pacific; "UTC" untuk OpenRouter/Groq/Z.ai).
+    quota_reset_tz: str = "UTC"
+    # Endpoint OpenAI-compatible kustom (mis. Z.ai) + nama env var kuncinya.
+    # Kosong = endpoint default provider (LiteLLM membaca kunci dari env
+    # standar, mis. GEMINI_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY).
+    api_base: str = ""
+    api_key_env: str = ""
 
 
 @dataclass(frozen=True)
@@ -60,6 +73,11 @@ class TierConfig:
     description: str = ""
     enabled: bool = True
     forecasters: list[ForecasterSpec] = field(default_factory=list)
+    # Rantai fallback: dicoba BERURUTAN untuk pertanyaan yang sama bila
+    # forecaster utama gagal (429 / kuota habis / model 404). Model di sini
+    # HARUS ada di registry dan HARUS gratis bila tier-nya gratis — tidak
+    # pernah fallback ke model berbayar dari tier $0 (lihat fallback.py).
+    fallback_models: list[str] = field(default_factory=list)
     researcher_model: str = ""
     summarizer_model: str = ""
     parser_model: str = ""
@@ -147,6 +165,7 @@ def load_config(path: str | os.PathLike | None = None) -> BotConfig:
             forecasters=[
                 ForecasterSpec(**f) for f in spec.get("forecasters", [])
             ],
+            fallback_models=list(spec.get("fallback_models", [])),
             researcher_model=spec.get("researcher_model", ""),
             summarizer_model=spec.get("summarizer_model", ""),
             parser_model=spec.get("parser_model", ""),
@@ -215,6 +234,18 @@ def validate_config(cfg: BotConfig) -> None:
                 raise ValueError(
                     f"Tier {tier_name!r} memakai model peran {role_model!r} "
                     "yang tidak ada di registry `models`."
+                )
+        for fb in tier.fallback_models:
+            if fb not in cfg.models:
+                raise ValueError(
+                    f"Tier {tier_name!r} memakai model fallback {fb!r} "
+                    "yang tidak ada di registry `models`."
+                )
+            if tier.cost.season_cap_usd == 0 and not cfg.models[fb].free_tier:
+                raise ValueError(
+                    f"Tier {tier_name!r} (cap $0) tidak boleh fallback ke "
+                    f"model berbayar {fb!r} — rantai fallback tier gratis "
+                    "hanya boleh berisi model gratis."
                 )
         if tier.cost.season_cap_usd < 0:
             raise ValueError(f"season_cap_usd tier {tier_name!r} negatif.")

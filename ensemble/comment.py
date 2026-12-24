@@ -147,3 +147,79 @@ def validate_comment_for_publish(
             "Komentar terdeteksi hanya menyalin Community Prediction tanpa "
             "penalaran independen — dilarang aturan turnamen."
         )
+
+
+# ---------------------------------------------------------------------------
+# Wiring `is_private` ke jalur posting komentar.
+#
+# MASALAH yang diperbaiki: `config.yaml` memuat `comment.is_private: true`
+# dan `BotConfig.comment_is_private` membacanya — tapi NILAI itu tidak
+# pernah diteruskan ke mana pun. Jalur publish framework
+# (forecasting-tools) memanggil, di tiap report:
+#     metaculus_client.post_question_comment(post_id, explanation)
+# tanpa argumen `is_private` — jadi privasi komentar selama ini bergantung
+# DIAM-DIAM pada default framework (`is_private=True` di
+# `MetaculusClient.post_question_comment`). Bila default itu berubah, atau
+# seseorang mengubah config jadi `false`, bot tidak akan tahu.
+#
+# PERBAIKAN (override minimal, TANPA mengubah kode framework): saat bot
+# dibangun, `install_comment_privacy` membungkus method
+# `MetaculusClient.post_question_comment` SEKALI (idempotent) supaya setiap
+# pemanggilan tanpa `is_private` eksplisit memakai nilai config. Pemanggil
+# yang memberi `is_private` secara eksplisit tetap dihormati.
+# ---------------------------------------------------------------------------
+
+import logging as _logging
+
+_logger = _logging.getLogger(__name__)
+
+
+def install_comment_privacy(is_private: bool, client_cls=None) -> None:
+    """Teruskan nilai config `comment.is_private` ke jalur posting komentar.
+
+    Membungkus ``client_cls.post_question_comment`` (default: framework
+    ``MetaculusClient``) agar `is_private` config diteruskan EKSPLISIT di
+    setiap pemanggilan framework. Bila `is_private=False`, dicatat sebagai
+    peringatan keras — aturan turnamen MEWAJIBKAN komentar private.
+    """
+    if client_cls is None:
+        from forecasting_tools.helpers.metaculus_client import MetaculusClient
+
+        client_cls = MetaculusClient
+
+    orig = getattr(client_cls, "post_question_comment", None)
+    if orig is None:
+        raise AttributeError(
+            f"{client_cls.__name__} tidak punya post_question_comment — "
+            "wiring privasi komentar tidak bisa dipasang."
+        )
+    if getattr(orig, "_bubu_privacy_wrapped", False):
+        return
+
+    if not is_private:
+        _logger.warning(
+            "PERINGATAN KEPATUHAN: comment.is_private=false — komentar akan "
+            "dipublish PUBLIK. Aturan turnamen mewajibkan komentar private; "
+            "tanpa komentar private = tidak berhak hadiah."
+        )
+
+    # Nilai config di-capture per instalasi (bukan sel global) supaya
+    # instalasi di kelas yang berbeda tidak saling mengotori.
+    config_value = bool(is_private)
+
+    def wrapper(self, post_id, comment_text, is_private=None, included_forecast=True, **kwargs):
+        # Pemanggil framework tidak memberi is_private (None) -> pakai config.
+        # Pemanggil yang memberi nilai eksplisit tetap dihormati.
+        explicit = config_value if is_private is None else bool(is_private)
+        return orig(
+            self,
+            post_id,
+            comment_text,
+            is_private=explicit,
+            included_forecast=included_forecast,
+            **kwargs,
+        )
+
+    wrapper._bubu_privacy_wrapped = True  # type: ignore[attr-defined]
+    wrapper._bubu_privacy_config_value = config_value  # type: ignore[attr-defined]
+    client_cls.post_question_comment = wrapper

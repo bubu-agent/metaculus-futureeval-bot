@@ -1,6 +1,8 @@
 ###  Specific to Project ###
 benchmarks/
 sandbox.py
+# State kuota harian (data run lokal — JANGAN di-commit).
+.quota_state.json
 
 
 ### General gitignore ###

@@ -6,6 +6,8 @@ Provider TANPA kunci (jalan di tier gratis):
 
 Provider BUTUH kunci / paket (di-skip diam-diam bila tidak ada — tidak pernah
 menghentikan pipeline):
+- exa            : Exa free tier $10/bln (EXA_API_KEY)
+- tavily         : Tavily gratis 1.000 kredit/bln (TAVILY_API_KEY)
 - asknews          : AskNews SDK (ASKNEWS_CLIENT_ID + ASKNEWS_SECRET)
 - native_search    : OpenAI / Gemini native web search (OPENAI_API_KEY / GEMINI_API_KEY)
 - financial        : yfinance (paket opsional) / FRED (FRED_API_KEY)
@@ -36,6 +38,22 @@ class ProviderResult:
     text: str = ""
     details: str = ""
     latency_seconds: float = 0.0
+
+
+def _http_post_json(
+    url: str, payload: dict, headers: dict | None = None,
+    timeout: float = DEFAULT_HTTP_TIMEOUT,
+) -> dict:
+    """POST JSON via stdlib urllib (dipakai provider search gratis)."""
+    body = json.dumps(payload).encode("utf-8")
+    req_headers = {"Content-Type": "application/json"}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(
+        url, data=body, headers=req_headers, method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
 
 
 def _http_get_json(url: str, timeout: float = DEFAULT_HTTP_TIMEOUT) -> dict | list:
@@ -197,6 +215,116 @@ async def resolution_source_provider(urls: list[str]) -> ProviderResult:
         text="\n\n".join(sections),
         latency_seconds=round(time.monotonic() - start, 2),
     )
+
+
+# ---------------------------------------------------------------------------
+# Exa — free tier $10 kredit/bulan (~2.500 Lite search), TANPA kartu.
+# Tavily — gratis 1.000 kredit/bulan, TANPA kartu.
+# Keduanya di-skip ANGGUN bila kunci tidak ada (status 'skipped') — riset
+# tetap jalan dari market_snapshot + resolution_source. Kunci dibaca dari
+# env (GitHub secret di CI): EXA_API_KEY / TAVILY_API_KEY. TIDAK ADA kunci
+# yang di-hardcode di sini. Satu search per pertanyaan (hemat kuota).
+# ---------------------------------------------------------------------------
+
+async def exa_provider(question_text: str) -> ProviderResult:
+    """Pencarian web via Exa (free tier). 1 search/pertanyaan, 5 hasil."""
+    import time
+
+    start = time.monotonic()
+    api_key = os.environ.get("EXA_API_KEY")
+    if not api_key:
+        return ProviderResult(
+            name="exa", status="skipped",
+            text="Exa tidak dikonfigurasi (EXA_API_KEY kosong) — "
+            "riset jalan dari provider lain.",
+            latency_seconds=0.0,
+        )
+    try:
+        data = await _run_sync(
+            _http_post_json,
+            "https://api.exa.ai/search",
+            {
+                "query": question_text[:500],
+                "numResults": 5,
+                "type": "auto",
+                "contents": {"text": {"maxCharacters": 1500}},
+            },
+            {"x-api-key": api_key},
+            30.0,
+        )
+        lines: list[str] = []
+        for r in (data.get("results") or [])[:5]:
+            title = r.get("title") or ""
+            url = r.get("url") or ""
+            snippet = (r.get("text") or r.get("snippet") or "")[:500]
+            if title or url:
+                lines.append(f"- {title} ({url})\n  {snippet}")
+        if not lines:
+            return ProviderResult(
+                name="exa", status="empty",
+                text="Exa tidak mengembalikan hasil.",
+                latency_seconds=round(time.monotonic() - start, 2),
+            )
+        return ProviderResult(
+            name="exa", status="ok", text="\n".join(lines),
+            latency_seconds=round(time.monotonic() - start, 2),
+        )
+    except Exception as exc:  # noqa: BLE001 — provider gagal aman
+        return ProviderResult(
+            name="exa", status="error", text=f"Exa gagal: {exc}",
+            latency_seconds=round(time.monotonic() - start, 2),
+        )
+
+
+async def tavily_provider(question_text: str) -> ProviderResult:
+    """Pencarian web via Tavily (free 1.000 kredit/bulan). Cadangan Exa."""
+    import time
+
+    start = time.monotonic()
+    api_key = os.environ.get("TAVILY_API_KEY")
+    if not api_key:
+        return ProviderResult(
+            name="tavily", status="skipped",
+            text="Tavily tidak dikonfigurasi (TAVILY_API_KEY kosong) — "
+            "riset jalan dari provider lain.",
+            latency_seconds=0.0,
+        )
+    try:
+        data = await _run_sync(
+            _http_post_json,
+            "https://api.tavily.com/search",
+            {
+                "api_key": api_key,
+                "query": question_text[:500],
+                "search_depth": "basic",
+                "max_results": 5,
+                "include_answer": False,
+            },
+            None,
+            30.0,
+        )
+        lines: list[str] = []
+        for r in (data.get("results") or [])[:5]:
+            title = r.get("title") or ""
+            url = r.get("url") or ""
+            snippet = (r.get("content") or "")[:500]
+            if title or url:
+                lines.append(f"- {title} ({url})\n  {snippet}")
+        if not lines:
+            return ProviderResult(
+                name="tavily", status="empty",
+                text="Tavily tidak mengembalikan hasil.",
+                latency_seconds=round(time.monotonic() - start, 2),
+            )
+        return ProviderResult(
+            name="tavily", status="ok", text="\n".join(lines),
+            latency_seconds=round(time.monotonic() - start, 2),
+        )
+    except Exception as exc:  # noqa: BLE001 — provider gagal aman
+        return ProviderResult(
+            name="tavily", status="error", text=f"Tavily gagal: {exc}",
+            latency_seconds=round(time.monotonic() - start, 2),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -363,6 +491,8 @@ async def financial_provider(question_text: str) -> ProviderResult:
 
 # Registry nama provider -> fungsi (dipakai orchestrator).
 PROVIDER_FUNCS = {
+    "exa": exa_provider,
+    "tavily": tavily_provider,
     "market_snapshot": market_snapshot_provider,
     "resolution_source": resolution_source_provider,
     "asknews": asknews_provider,

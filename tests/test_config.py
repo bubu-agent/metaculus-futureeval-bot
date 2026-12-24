@@ -48,7 +48,8 @@ class TestDefaultConfig(unittest.TestCase):
     def test_resolve_forecaster_models(self):
         models = self.cfg.resolve_forecaster_models("hemat")
         self.assertEqual(len(models), 1)
-        self.assertEqual(models[0].litellm_id, "gemini/gemini-3-flash")
+        # gemini-3.5-flash deprecated (halaman resmi, 24 Des 2026) -> 3.6-flash.
+        self.assertEqual(models[0].litellm_id, "gemini/gemini-3.6-flash")
 
     def test_unknown_tier_raises(self):
         with self.assertRaises(ValueError):

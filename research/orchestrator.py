@@ -34,6 +34,8 @@ DEFAULT_MAX_CONCURRENT_RESEARCH = 4
 DEFAULT_PROVIDER_TIMEOUT_SECONDS = 120.0
 
 SECTION_HEADERS = {
+    "exa": "Exa — pencarian web (free tier)",
+    "tavily": "Tavily — pencarian web (free tier)",
     "asknews": "AskNews — ringkasan berita",
     "native_search": "Native search — web",
     "market_snapshot": "Prediction market — harga pasar (satu input, bukan jawaban)",

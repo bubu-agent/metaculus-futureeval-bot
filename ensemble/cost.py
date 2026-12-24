@@ -226,10 +226,17 @@ def plan_report(cfg: BotConfig, tier_name: str | None = None) -> str:
         f"  Dalam cap: {'YA' if within_cap else 'TIDAK — TURUNKAN TIER / KURANGI PERTANYAAN'}",
         f"  Hard stop: berhenti bila belanja mencapai ${cap:.2f}",
     ]
+    if tier.fallback_models:
+        lines.append(
+            "  Rantai fallback: "
+            + " -> ".join([f.model for f in tier.forecasters] + list(tier.fallback_models))
+        )
     if tier.name == "free":
         lines.append(
             "  Catatan: $0 uang, tapi dibatasi KUOTA request/hari model gratis "
-            "(lihat FREE_TIER.md) — bukan biaya."
+            "(lihat FREE_TIER.md) — bukan biaya. Throttle RPM + penghitung "
+            "kuota harian aktif; bila semua fallback habis, pertanyaan "
+            "dilewati hari itu (tidak naik ke model berbayar)."
         )
     if not within_cap and cap > 0:
         lines.append(

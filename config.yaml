@@ -25,43 +25,143 @@ default_tier: free
 # ---------------------------------------------------------------------------
 models:
   # --- Gratis ($0) ---
+  # ID model Gemini TERVERIFIKASI dari halaman resmi Google (ai.google.dev,
+  # dibaca 24 Des 2026): model code `gemini-3.5-flash-lite` (stable, update
+  # Juli 2026) dan `gemini-3.1-flash-lite` (stable, update Mei 2026).
+  # ID LAMA tanpa versi (`gemini-3-flash-lite`) TIDAK ADA di daftar resmi
+  # Google — jangan dipakai. Sumber:
+  #   https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite
+  #   https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite
+  # Angka limit free tier (RPM/RPD/TPD) adalah pembacaan AI Studio
+  # Sep–Des 2026; Google tidak lagi mempublikasikan angka — angka final
+  # adalah yang tampil di halaman Rate Limit proyek sendiri saat signup.
+  # Field `free_rpm`/`free_rpd`/`free_tpd`/`quota_reset_tz` dibaca kode
+  # (ensemble/quota.py) untuk throttle + penghitung kuota harian.
   gemini-3-flash-lite-free:
     provider: google
-    litellm_id: "gemini/gemini-3-flash-lite"
+    litellm_id: "gemini/gemini-3.5-flash-lite"
     price_in_usd_per_1m_token: 0.0
     price_out_usd_per_1m_token: 0.0
     free_tier: true
-    free_limits: "15 RPM, 500 RPD (AI Studio, per project; Des 2026)"
-    notes: "Model gratis paling longgar kuotanya. Dipakai tier free sebagai forecaster + summarizer."
+    free_rpm: 15
+    free_rpd: 500
+    free_tpd: 0
+    quota_reset_tz: "America/Los_Angeles"
+    free_limits: "15 RPM, 500 RPD, 250K TPM (AI Studio, per project; Des 2026)"
+    notes: "Model gratis paling longgar kuotanya. Dipakai tier free sebagai forecaster + summarizer. Grounding TIDAK tersedia di free tier; data free tier dipakai Google untuk training."
+  gemini-3-1-flash-lite-free:
+    provider: google
+    litellm_id: "gemini/gemini-3.1-flash-lite"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_rpm: 15
+    free_rpd: 500
+    free_tpd: 0
+    quota_reset_tz: "America/Los_Angeles"
+    free_limits: "15 RPM, 500 RPD, 250K TPM (AI Studio, per project; Des 2026)"
+    notes: "Fallback 1 — kuota terpisah dari 3.5 (kuota per model)."
   gemini-3-flash-free:
     provider: google
-    litellm_id: "gemini/gemini-3-flash"
+    # `gemini-3.5-flash` SUDAH DEPRECATED (halaman resmi, dibaca 24 Des 2026):
+    # API request ke 3.5-flash otomatis di-route ke `gemini-3.6-flash`.
+    # Pin langsung ke penerusnya.
+    litellm_id: "gemini/gemini-3.6-flash"
     price_in_usd_per_1m_token: 0.0
     price_out_usd_per_1m_token: 0.0
     free_tier: true
+    free_rpm: 5
+    free_rpd: 20
+    free_tpd: 0
+    quota_reset_tz: "America/Los_Angeles"
     free_limits: "5 RPM, 20 RPD (AI Studio, per project; Des 2026)"
-    notes: "Kuota harian kecil (20/hari) — hanya cadangan bila Flash-Lite habis."
-  openrouter-free-router:
-    provider: openrouter
-    litellm_id: "openrouter/openrouter/free"
-    price_in_usd_per_1m_token: 0.0
-    price_out_usd_per_1m_token: 0.0
-    free_tier: true
-    free_limits: "20 RPM, 50 RPD (1.000 RPD bila pernah beli $10 kredit)"
-    notes: "Router model gratis yang sedang tersedia; daftar model berputar, jangan andalkan satu ID."
+    notes: "Kuota harian kecil (20/hari) — hanya darurat bila semua fallback habis."
   groq-gpt-oss-120b-free:
     provider: groq
     litellm_id: "groq/openai/gpt-oss-120b"
     price_in_usd_per_1m_token: 0.0
     price_out_usd_per_1m_token: 0.0
     free_tier: true
-    free_limits: "10 RPM, 100 RPD, 200.000 TPD (Des 2026)"
-    notes: "Model reasoning open-weight; TPD 200rb/hari yang membatasi, bukan RPD."
+    free_rpm: 10
+    free_rpd: 100
+    free_tpd: 200000
+    quota_reset_tz: "UTC"
+    free_limits: "10 RPM, 100 RPD, 200.000 TPD (halaman resmi Groq, 24 Des 2026)"
+    notes: "Model reasoning open-weight; TPD 200rb/hari yang membatasi (~50 call/hari @ ~4rb token/call), bukan RPD."
+  groq-qwen3-8-27b-free:
+    provider: groq
+    litellm_id: "groq/qwen/qwen3.8-27b"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_rpm: 10
+    free_rpd: 100
+    free_tpd: 200000
+    quota_reset_tz: "UTC"
+    free_limits: "10 RPM, 100 RPD, 200.000 TPD (halaman resmi Groq, 24 Des 2026)"
+    notes: "Cadangan Groq bila gpt-oss-120b habis."
+  openrouter-free-router:
+    provider: openrouter
+    litellm_id: "openrouter/openrouter/free"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_rpm: 20
+    free_rpd: 50
+    free_tpd: 0
+    quota_reset_tz: "UTC"
+    free_limits: "20 RPM, 50 RPD (1.000 RPD bila pernah beli $10 kredit — di luar jalur $0)"
+    notes: "Router model gratis yang sedang tersedia; daftar model berputar, jangan andalkan satu ID."
+  openrouter-nemotron-3-ultra-free:
+    provider: openrouter
+    # ID terverifikasi di katalog publik OpenRouter per 20–23 Des 2026
+    # (pembacaan API models oleh ≥3 pelacak independen).
+    litellm_id: "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_rpm: 20
+    free_rpd: 50
+    free_tpd: 0
+    quota_reset_tz: "UTC"
+    free_limits: "20 RPM, 50 RPD — batas AKUN OpenRouter :free, dipakai bersama semua model :free"
+    notes: "Pin spesifik — model gratis terkuat di katalog (MoE 550B). Bila ID 404 (katalog berputar), hapus dari rantai dan pakai router."
+  openrouter-glm-5-3-free:
+    provider: openrouter
+    # ID terverifikasi di katalog publik OpenRouter per 20–23 Des 2026.
+    litellm_id: "openrouter/z-ai/glm-5.3:free"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_rpm: 20
+    free_rpd: 50
+    free_tpd: 0
+    quota_reset_tz: "UTC"
+    free_limits: "20 RPM, 50 RPD — batas AKUN OpenRouter :free, dipakai bersama semua model :free"
+    notes: "Alternatif pin spesifik (GLM-5.3, 1M konteks). Sama: hapus bila 404."
+  zai-glm-4-7-flash-free:
+    provider: zai
+    # Jalur OpenAI-compatible via api_base kustom (GeneralLlm mendukung
+    # `base_url`). Model ID persis: `glm-4.7-flash` (halaman harga Z.ai).
+    litellm_id: "openai/glm-4.7-flash"
+    api_base: "https://api.z.ai/api/paas/v4"
+    api_key_env: "ZAI_API_KEY"
+    price_in_usd_per_1m_token: 0.0
+    price_out_usd_per_1m_token: 0.0
+    free_tier: true
+    free_rpm: 60
+    free_rpd: 1000
+    free_tpd: 0
+    quota_reset_tz: "UTC"
+    free_limits: "Tidak dipublikasikan (~1 req/detik, konkurensi dinamis; ~1.000 req/hari menurut tracker, belum terverifikasi)"
+    notes: "Fallback terakhir — limit tak pasti, pakai backoff eksponensial. Bila error 1305/throttling di awal, rantai berhenti di sini."
 
   # --- Berbayar, murah (tier Hemat) ---
   gemini-3-flash:
     provider: google
-    litellm_id: "gemini/gemini-3-flash"
+    # `gemini-3.5-flash` deprecated (halaman resmi, 24 Des 2026) — request
+    # otomatis di-route ke 3.6-flash; pin langsung ke penerusnya.
+    litellm_id: "gemini/gemini-3.6-flash"
     price_in_usd_per_1m_token: 0.50
     price_out_usd_per_1m_token: 3.00
     free_tier: false
@@ -110,17 +210,34 @@ models:
 # ---------------------------------------------------------------------------
 tiers:
   free:
-    description: "Test run $0 — 1 model gratis + riset ringan (API publik gratis)."
+    description: "Test run $0 — rantai fallback gratis + riset ringan (Exa gratis + pasar publik)."
     forecasters:
       - role: forecaster
         model: gemini-3-flash-lite-free
         temperature: 0.3
+    # RANTAI FALLBACK (urutan = free-tier-v2.md §4a): bila model utama
+    # mengembalikan 429 / kuota habis / 404, coba model berikut UNTUK
+    # PERTANYAAN YANG SAMA. Bila semua habis -> lewati pertanyaan hari itu,
+    # JANGAN pindah ke model berbayar. Diterapkan ensemble/fallback.py.
+    fallback_models:
+      - gemini-3-1-flash-lite-free
+      - groq-gpt-oss-120b-free
+      - groq-qwen3-8-27b-free
+      - openrouter-free-router
+      - openrouter-nemotron-3-ultra-free
+      - openrouter-glm-5-3-free
+      - zai-glm-4-7-flash-free
+      - gemini-3-flash-free
     researcher_model: gemini-3-flash-lite-free
     summarizer_model: gemini-3-flash-lite-free
     parser_model: gemini-3-flash-lite-free
     research:
       depth: light
-      providers: [market_snapshot, resolution_source]
+      # exa = Exa free tier ($10/bln, ~2.500 Lite search; secret EXA_API_KEY).
+      # tavily = Tavily gratis (1.000 kredit/bln; secret TAVILY_API_KEY).
+      # Keduanya di-skip anggun bila kunci tidak ada — riset tetap jalan
+      # dari market_snapshot + resolution_source (tanpa kunci).
+      providers: [exa, tavily, market_snapshot, resolution_source]
       max_tool_calls: 10
       use_agentic_loop: false
     predictions_per_question: 1

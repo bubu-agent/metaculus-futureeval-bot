@@ -23,11 +23,24 @@ tier `free` di `config.yaml`.
 
 ## 1. Gemini API free tier (Google AI Studio)
 
-| Model | RPM | RPD | TPM | Keterangan |
-|---|---|---|---|---|
-| Gemini 3 Flash | 5 | 20 | 250.000 | Kuota harian kecil |
-| Gemini 3.5 / 3.1 Flash-Lite | 15 | 500 | 250.000 | **Paling longgar — pilihan utama $0** |
+| Model | Model ID persis (API) | RPM | RPD | TPM | Keterangan |
+|---|---|---|---|---|---|
+| Gemini 3.5 Flash-Lite | `gemini-3.5-flash-lite` | 15 | 500 | 250.000 | **Paling longgar — pilihan utama $0** |
+| Gemini 3.1 Flash-Lite | `gemini-3.1-flash-lite` | 15 | 500 | 250.000 | Cadangan 1:1 |
+| Gemini 3.6 Flash | `gemini-3.6-flash` | 5 | 20 | 250.000 | Kuota harian kecil — darurat |
 | Gemini 3 Pro / 2.5 Pro | 0 | 0 | — | TIDAK ada di free tier |
+
+> **KOREKSI ID (24 Des 2026, terverifikasi halaman resmi Google):** ID model
+> resmi adalah `gemini-3.5-flash-lite` dan `gemini-3.1-flash-lite`
+> (https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite).
+> ID lama tanpa versi (`gemini-3-flash-lite`) TIDAK ADA di daftar resmi.
+> `gemini-3.5-flash` SUDAH DEPRECATED — request otomatis di-route ke
+> `gemini-3.6-flash`, jadi config memakai `gemini-3.6-flash` langsung.
+> Rantai fallback tier free di `config.yaml`: 3.5 Flash-Lite → 3.1
+> Flash-Lite → Groq gpt-oss-120b → Groq Qwen 3.8-27B → OpenRouter `free`
+> → Nemotron 3 Ultra `:free` → GLM-5.3 `:free` → Z.ai GLM-4.7-Flash
+> → Gemini 3.6 Flash (darurat). Throttle RPM + penghitung kuota harian
+> aktif (ensemble/quota.py + ensemble/fallback.py).
 
 - **Biaya:** $0. **Kartu:** tidak perlu. **Signup:** akun Google → buat
   API key di Google AI Studio — *langkah butuh febri*.
@@ -87,7 +100,7 @@ tier `free` di `config.yaml`.
 | Opsi | Penilaian |
 |---|---|
 | AskNews Pro gratis | **Jendela daftar 1–14 Jan 2027** (email ke metaculus@asknews.app + LinkedIn terverifikasi). Akses Pro 4 bulan, 75 slot. Ini riset berita gratis terbaik — tapi butuh langkah febri (LinkedIn + email). Tanpa ini, riset berita $0 hanya dari API publik. |
-| Exa / Perplexity / Tavily | Berbayar per pencarian; tidak ada free tier yang cukup untuk musim. Tidak dipakai di tier free. |
+| Exa / Tavily | **SUDAH DI-WIRING (24 Des 2026).** Exa free tier $10 kredit/bulan (~2.500 Lite search) + Tavily gratis 1.000 kredit/bulan, keduanya TANPA kartu. Provider `exa` + `tavily` di tier free; di-skip anggun bila kunci belum ada (secret `EXA_API_KEY` / `TAVILY_API_KEY`). |
 | GitHub Actions (hosting) | **$0 untuk repo publik** (menit Actions gratis). Sudah dipakai repo ini. |
 | cron-job.org | Gratis, pemicu eksternal 2x/jam (cron GitHub tidak bisa diandalkan ~22%). |
 

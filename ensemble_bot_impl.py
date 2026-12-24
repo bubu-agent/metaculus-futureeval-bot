@@ -25,14 +25,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Literal
 
 from ensemble import comment as comment_mod
 from ensemble import config as config_mod
 from ensemble import cost as cost_mod
+from ensemble import fallback as fallback_mod
 from ensemble import gates as gates_mod
 from ensemble import math as ensemble_math
+from ensemble import quota as quota_mod
 from research.agent import BoundedResearchAgent
 from research.orchestrator import ResearchOrchestrator
 from research.providers import extract_urls
@@ -40,10 +43,37 @@ from research.providers import extract_urls
 logger = logging.getLogger(__name__)
 
 
+def _make_llm(spec: config_mod.ModelSpec, temperature: float, timeout: int, allowed_tries: int):
+    """Bangun GeneralLlm dari ModelSpec — termasuk endpoint kustom (Z.ai).
+
+    GeneralLlm meneruskan **kwargs ke LiteLLM, tapi param bernama
+    `api_key`/`base_url` DITELAN constructor-nya dan tidak diteruskan —
+    jadi untuk model ber-`api_base` kustom (Z.ai, OpenAI-compatible),
+    `api_base` dikirim lewat **kwargs, dan kuncinya (ZAI_API_KEY) dipetakan
+    ke OPENAI_API_KEY HANYA bila env itu belum terisi (LiteLLM membaca
+    kunci provider `openai/` dari sana). Tanpa kunci, call gagal dan
+    rantai fallback pindah ke model berikut — tidak pernah crash di sini.
+    """
+    from forecasting_tools import GeneralLlm
+
+    kwargs: dict = {}
+    if spec.api_base:
+        kwargs["api_base"] = spec.api_base
+        if spec.api_key_env:
+            key = os.environ.get(spec.api_key_env)
+            if key and not os.environ.get("OPENAI_API_KEY"):
+                os.environ["OPENAI_API_KEY"] = key
+    return GeneralLlm(
+        model=spec.litellm_id,
+        temperature=temperature,
+        timeout=timeout,
+        allowed_tries=allowed_tries,
+        **kwargs,
+    )
+
+
 def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: bool):
     """Bangun EnsembleBot. Import forecasting-tools HANYA di sini."""
-    from forecasting_tools import GeneralLlm
-    from main import SpringTemplateBot2027
     from forecasting_tools import (
         BinaryQuestion,
         DatePercentile,
@@ -61,34 +91,41 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
     )
 
     forecaster_llms = [
-        GeneralLlm(
-            model=cfg.model(f.model).litellm_id,
-            temperature=f.temperature,
-            timeout=160,
-            allowed_tries=2,
-        )
+        _make_llm(cfg.model(f.model), f.temperature, 160, 2)
         for f in tier.forecasters
     ]
     researcher_llm = (
-        GeneralLlm(
-            model=cfg.model(tier.researcher_model).litellm_id,
-            temperature=0.3,
-            timeout=160,
-            allowed_tries=2,
-        )
+        _make_llm(cfg.model(tier.researcher_model), 0.3, 160, 2)
         if tier.researcher_model
         else None
     )
     parser_llm = (
-        GeneralLlm(
-            model=cfg.model(tier.parser_model).litellm_id,
-            temperature=0.0,
-            timeout=120,
-            allowed_tries=2,
-        )
+        _make_llm(cfg.model(tier.parser_model), 0.0, 120, 2)
         if tier.parser_model
         else None
     )
+    # Rantai fallback tier (config `fallback_models`, BERURUTAN) — dicoba
+    # untuk pertanyaan yang sama bila forecaster utama gagal (429/kuota/404).
+    fallback_llms = [
+        (cfg.model(name), _make_llm(cfg.model(name), 0.3, 160, 2))
+        for name in tier.fallback_models
+    ]
+
+    # Throttle RPM + penghitung kuota harian (tier gratis). State di file
+    # .quota_state.json (tidak di-commit); reset per zona waktu provider.
+    quota_tracker = quota_mod.QuotaTracker(
+        state_path=quota_mod.default_state_path(),
+        reset_tz_by_key={
+            quota_mod.quota_key(spec.provider, spec.name): spec.quota_reset_tz
+            for spec in cfg.models.values()
+        },
+    )
+    rate_limiter = quota_mod.RateLimiter()
+
+    # Wiring privasi komentar: teruskan cfg.comment_is_private EKSPLISIT ke
+    # jalur posting komentar framework (lihat ensemble/comment.py — tanpa
+    # ini privasi bergantung diam-diam pada default framework).
+    comment_mod.install_comment_privacy(cfg.comment_is_private)
 
     class EnsembleBot(SpringTemplateBot2027):
         _max_concurrent_questions = cfg.time_budget.max_concurrent_questions
@@ -114,6 +151,9 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
             self._forecaster_llms = forecaster_llms
             self._researcher_llm = researcher_llm
             self._parser_llm = parser_llm or forecaster_llms[0]
+            self._fallback_llms = fallback_llms
+            self._quota = quota_tracker
+            self._throttle = rate_limiter
             self._ledger = cost_mod.CostLedger(
                 season_cap_usd=tier.cost.season_cap_usd
             )
@@ -162,14 +202,55 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
         def _record_spend(self) -> None:
             self._ledger.record(self._estimated_per_question)
 
-        async def _parse_with_retry(self, reasoning: str, output_type, extra: str):
-            return await structure_output(
-                reasoning,
-                output_type,
-                model=self._parser_llm,
-                num_validation_samples=2,
-                additional_instructions=extra,
+        def _fallback_candidates(self, primary_spec, primary_llm):
+            """Kandidat invoke: utama dulu, lalu rantai fallback (tanpa duplikat)."""
+            seen = {primary_spec.litellm_id}
+            candidates = [(primary_spec, primary_llm)]
+            for spec, llm in self._fallback_llms:
+                if spec.litellm_id not in seen:
+                    seen.add(spec.litellm_id)
+                    candidates.append((spec, llm))
+            return candidates
+
+        async def _invoke_with_fallback(self, llm, spec, arg):
+            """Invoke LLM dengan rantai fallback + throttle + kuota.
+
+            Return (hasil_teks, spec model yang BERHASIL menjawab) — spec
+            bisa berbeda dari `spec` bila fallback yang menjawab.
+            """
+            return await fallback_mod.invoke_with_fallback(
+                self._fallback_candidates(spec, llm),
+                arg,
+                quota=self._quota,
+                throttle=self._throttle,
             )
+
+        async def _parse_with_retry(self, reasoning: str, output_type, extra: str):
+            # Parser juga memakai rantai fallback: bila parser utama kena
+            # 429/kuota, coba parse dengan model fallback (struktur output
+            # sama). Error non-retryable langsung dilempar.
+            last_error: Exception | None = None
+            parser_spec = cfg.model(self._tier.parser_model) if self._tier.parser_model else cfg.model(self._tier.forecasters[0].model)
+            candidates = self._fallback_candidates(parser_spec, self._parser_llm)
+            for spec, llm in candidates:
+                try:
+                    return await structure_output(
+                        reasoning,
+                        output_type,
+                        model=llm,
+                        num_validation_samples=2,
+                        additional_instructions=extra,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    last_error = exc
+                    if not fallback_mod.is_retryable_error(exc):
+                        raise
+                    logger.warning(
+                        "Parser %s gagal (%s) — coba model berikut.",
+                        spec.name, exc,
+                    )
+            assert last_error is not None
+            raise last_error
 
         def _build_comment(
             self, question, forecast_summary: str, per_model: list[tuple[str, str]]
@@ -223,9 +304,17 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
                 and not fast_path
                 and self._researcher_llm is not None
             ):
+                async def _researcher_call(messages):
+                    text, _used = await self._invoke_with_fallback(
+                        self._researcher_llm,
+                        cfg.model(self._tier.researcher_model),
+                        messages,
+                    )
+                    return text
+
                 agent = BoundedResearchAgent(
                     max_tool_calls=self._tier.research.max_tool_calls,
-                    llm_call=self._researcher_llm.invoke,
+                    llm_call=_researcher_call,
                 )
                 trace = await agent.research(question.question_text, bundle.text)
                 if trace.final_answer:
@@ -434,14 +523,16 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
             probs: list[float] = []
             per_model: list[tuple[str, str]] = []
             for llm, spec in zip(self._forecaster_llms, self._tier.forecasters):
-                reasoning = await llm.invoke(prompt)
+                reasoning, used_spec = await self._invoke_with_fallback(
+                    llm, cfg.model(spec.model), prompt
+                )
                 parsed: BinaryPrediction = await self._parse_with_retry(
                     reasoning,
                     BinaryPrediction,
                     self._create_resolved_question_parsing_message(),
                 )
                 probs.append(max(0.01, min(0.99, parsed.prediction_in_decimal)))
-                per_model.append((spec.model, reasoning))
+                per_model.append((used_spec.name, reasoning))
             if not gates_mod.check_min_forecasters(len(probs), self._tier.min_forecasters_to_publish):
                 raise RuntimeError(
                     f"Min-forecaster guard: hanya {len(probs)} forecaster valid, "
@@ -451,8 +542,8 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
             summary = (
                 f"Ensemble ({len(probs)} model): {aggregated:.1%} Yes.\n"
                 + "\n".join(
-                    f"- {spec.model}: {p:.1%}"
-                    for spec, p in zip(self._tier.forecasters, probs)
+                    f"- {name}: {p:.1%}"
+                    for (name, _), p in zip(per_model, probs)
                 )
             )
             reasoning_text = self._build_comment(question, summary, per_model)
@@ -468,7 +559,9 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
             predictions: list[dict[str, float]] = []
             per_model: list[tuple[str, str]] = []
             for llm, spec in zip(self._forecaster_llms, self._tier.forecasters):
-                reasoning = await llm.invoke(prompt)
+                reasoning, used_spec = await self._invoke_with_fallback(
+                    llm, cfg.model(spec.model), prompt
+                )
                 parsed: PredictedOptionList = await self._parse_with_retry(
                     reasoning,
                     PredictedOptionList,
@@ -478,7 +571,7 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
                 predictions.append(
                     {opt.name: opt.probability for opt in parsed.predicted_options}
                 )
-                per_model.append((spec.model, reasoning))
+                per_model.append((used_spec.name, reasoning))
             if not gates_mod.check_min_forecasters(len(predictions), self._tier.min_forecasters_to_publish):
                 raise RuntimeError("Min-forecaster guard: forecaster valid kurang — pertanyaan dilewati.")
             averaged = ensemble_math.average_multiple_choice(predictions)
@@ -499,7 +592,9 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
             distributions: list[dict[int, float]] = []
             per_model: list[tuple[str, str]] = []
             for llm, spec in zip(self._forecaster_llms, self._tier.forecasters):
-                reasoning = await llm.invoke(prompt)
+                reasoning, used_spec = await self._invoke_with_fallback(
+                    llm, cfg.model(spec.model), prompt
+                )
                 parsed: list[Percentile] = await self._parse_with_retry(
                     reasoning,
                     list[Percentile],
@@ -508,7 +603,7 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
                     + self._create_resolved_question_parsing_message(),
                 )
                 distributions.append({p.percentile: p.value for p in parsed})
-                per_model.append((spec.model, reasoning))
+                per_model.append((used_spec.name, reasoning))
             if not gates_mod.check_min_forecasters(len(distributions), self._tier.min_forecasters_to_publish):
                 raise RuntimeError("Min-forecaster guard: forecaster valid kurang — pertanyaan dilewati.")
             averaged = ensemble_math.average_numeric_cdf(distributions)
@@ -532,7 +627,9 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
             distributions: list[dict[int, float]] = []
             per_model: list[tuple[str, str]] = []
             for llm, spec in zip(self._forecaster_llms, self._tier.forecasters):
-                reasoning = await llm.invoke(prompt)
+                reasoning, used_spec = await self._invoke_with_fallback(
+                    llm, cfg.model(spec.model), prompt
+                )
                 parsed: list[DatePercentile] = await self._parse_with_retry(
                     reasoning,
                     list[DatePercentile],
@@ -543,7 +640,7 @@ def _build_bot(cfg: config_mod.BotConfig, tier: config_mod.TierConfig, publish: 
                 distributions.append(
                     {p.percentile: p.value.timestamp() for p in parsed}
                 )
-                per_model.append((spec.model, reasoning))
+                per_model.append((used_spec.name, reasoning))
             if not gates_mod.check_min_forecasters(len(distributions), self._tier.min_forecasters_to_publish):
                 raise RuntimeError("Min-forecaster guard: forecaster valid kurang — pertanyaan dilewati.")
             averaged_epoch = ensemble_math.average_date_cdf(distributions)
@@ -608,4 +705,5 @@ async def run_bot(
         len(reports), n_errors,
         bot._ledger.spent_usd, bot._ledger.season_cap_usd,
     )
+    logger.info("Pemakaian kuota hari ini: %s", bot._quota.summary())
     return 0 if n_errors == 0 else 1
